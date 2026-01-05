@@ -1,0 +1,1057 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Professional Backtesting - AlgoBridge Trading Platform</title>
+    <link rel="stylesheet" href="css/style.css">
+    <script src="js/config.js"></script>
+    <script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/moment.js/2.29.4/moment.min.js"></script>
+    
+    <!-- Professional TradingView-style enhancements -->
+    <style>
+        /* Enhanced backtesting-specific styles using platform colors */
+        .main-content {
+            display: grid;
+            grid-template-columns: 350px 1fr;
+            gap: 1.5rem;
+            padding: 1.5rem;
+            min-height: calc(100vh - 80px);
+        }
+
+        .config-panel {
+            background: var(--bg-secondary);
+            border-radius: 12px;
+            padding: 1.5rem;
+            box-shadow: var(--shadow-md);
+            height: fit-content;
+            position: sticky;
+            top: 100px;
+            border: 1px solid var(--border-color);
+        }
+
+        .results-panel {
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+        }
+
+        .section-title {
+            font-size: 0.875rem;
+            font-weight: 600;
+            color: var(--text-secondary);
+            margin-bottom: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 0.5rem;
+        }
+
+        .config-section {
+            margin-bottom: 1.5rem;
+        }
+
+        .parameter-grid {
+            display: grid;
+            gap: 0.75rem;
+        }
+
+        .parameter-input {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 0.5rem;
+            align-items: center;
+        }
+
+        .param-value {
+            background: var(--bg-primary);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 0.5rem;
+            font-size: 0.8rem;
+            width: 80px;
+            text-align: center;
+            color: var(--text-primary);
+        }
+
+        /* Chart container with platform colors */
+        .chart-container {
+            background: var(--bg-secondary);
+            border-radius: 12px;
+            padding: 1.5rem;
+            box-shadow: var(--shadow-md);
+            height: 600px;
+            border: 1px solid var(--border-color);
+        }
+
+        .chart-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1rem;
+            padding-bottom: 0.75rem;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .chart-title {
+            font-size: 1.1rem;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .chart-controls {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .chart-btn {
+            padding: 0.4rem 0.8rem;
+            background: var(--bg-primary);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            color: var(--text-secondary);
+            font-size: 0.8rem;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .chart-btn.active, .chart-btn:hover {
+            background: var(--primary-color);
+            color: white;
+            border-color: var(--primary-color);
+        }
+
+        #tradingview_chart {
+            height: 500px;
+            width: 100%;
+            background: var(--bg-primary);
+            border-radius: 8px;
+            border: 1px solid var(--border-color);
+        }
+
+        /* Performance metrics grid */
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .metric-card {
+            background: var(--bg-secondary);
+            border-radius: 12px;
+            padding: 1.5rem;
+            box-shadow: var(--shadow-md);
+            transition: transform 0.2s ease;
+            border: 1px solid var(--border-color);
+        }
+
+        .metric-card:hover {
+            transform: translateY(-2px);
+            box-shadow: var(--shadow-lg);
+        }
+
+        .metric-label {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 0.5rem;
+        }
+
+        .metric-value {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: var(--text-primary);
+        }
+
+        .metric-value.positive {
+            color: var(--success-color);
+        }
+
+        .metric-value.negative {
+            color: var(--danger-color);
+        }
+
+        /* Run backtest button enhancement */
+        .run-backtest-btn {
+            width: 100%;
+            justify-content: center;
+            margin-top: 1rem;
+            font-size: 1rem;
+            padding: 1rem;
+            background: linear-gradient(135deg, var(--primary-color), var(--primary-hover));
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .run-backtest-btn:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: var(--shadow-lg);
+        }
+
+        .run-backtest-btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        /* Loading states */
+        .loading {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 200px;
+            flex-direction: column;
+            gap: 1rem;
+            color: var(--text-muted);
+        }
+
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 3px solid var(--border-color);
+            border-top: 3px solid var(--primary-color);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* Error and success messages */
+        .error-message {
+            background: var(--danger-color);
+            color: white;
+            padding: 1rem;
+            border-radius: 8px;
+            margin-bottom: 1rem;
+            font-weight: 500;
+        }
+
+        .success-message {
+            background: var(--success-color);
+            color: white;
+            padding: 1rem;
+            border-radius: 8px;
+            margin-bottom: 1rem;
+            font-weight: 500;
+        }
+
+        /* Trade history table */
+        .trades-container {
+            background: var(--bg-secondary);
+            border-radius: 12px;
+            padding: 1.5rem;
+            box-shadow: var(--shadow-md);
+            max-height: 400px;
+            overflow-y: auto;
+            border: 1px solid var(--border-color);
+        }
+
+        .trades-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.875rem;
+        }
+
+        .trades-table th {
+            background: var(--bg-tertiary);
+            padding: 0.75rem;
+            text-align: left;
+            color: var(--text-secondary);
+            font-weight: 600;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .trades-table td {
+            padding: 0.75rem;
+            border-bottom: 1px solid var(--border-color);
+            color: var(--text-primary);
+        }
+
+        .trades-table tr:hover {
+            background: var(--bg-tertiary);
+        }
+
+        .trade-pnl.positive {
+            color: var(--success-color);
+        }
+
+        .trade-pnl.negative {
+            color: var(--danger-color);
+        }
+
+        /* Results header */
+        .results-header {
+            background: var(--bg-secondary);
+            border-radius: 12px;
+            padding: 1.5rem;
+            box-shadow: var(--shadow-md);
+            border: 1px solid var(--border-color);
+        }
+
+        .results-title {
+            font-size: 1.5rem;
+            font-weight: 700;
+            margin-bottom: 0.5rem;
+            color: var(--text-primary);
+        }
+
+        .results-subtitle {
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+        }
+
+        /* Responsive design */
+        @media (max-width: 1200px) {
+            .main-content {
+                grid-template-columns: 1fr;
+                gap: 1.5rem;
+            }
+            
+            .config-panel {
+                position: static;
+            }
+
+            .metrics-grid {
+                grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            }
+        }
+
+        @media (max-width: 768px) {
+            .main-content {
+                padding: 1rem;
+            }
+
+            .chart-container {
+                height: 400px;
+            }
+
+            #tradingview_chart {
+                height: 300px;
+            }
+        }
+
+        /* Form enhancements */
+        .form-group {
+            margin-bottom: 1rem;
+        }
+
+        .form-label {
+            display: block;
+            margin-bottom: 0.4rem;
+            font-weight: 500;
+            color: var(--text-secondary);
+            font-size: 0.875rem;
+        }
+
+        .form-input, .form-select {
+            width: 100%;
+            padding: 0.75rem;
+            background: var(--bg-primary);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            color: var(--text-primary);
+            font-size: 0.875rem;
+            transition: all 0.3s ease;
+        }
+
+        .form-input:focus, .form-select:focus {
+            outline: none;
+            border-color: var(--primary-color);
+            box-shadow: 0 0 0 3px rgb(30 64 175 / 0.1);
+        }
+
+        /* Strategy description */
+        .strategy-description {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            background: var(--bg-primary);
+            padding: 0.75rem;
+            border-radius: 6px;
+            border: 1px solid var(--border-color);
+            margin-top: 0.5rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="app-container">
+        <aside class="sidebar">
+            <div class="logo">
+                <h1>Trading<span style="color: var(--primary-color);">Platform</span></h1>
+            </div>
+            <nav>
+                <ul>
+                    <li><a href="dashboard.html">Dashboard</a></li>
+                    <li><a href="exchanges.html">My Exchanges</a></li>
+                    <li><h4>Trading Bots</h4></li>
+                    <li><a href="strategies.html">Bot Presets / Strategies</a></li>
+                    <li><a href="backtesting.html" class="active">Backtesting</a></li>
+                    <li><h4>Account</h4></li>
+                    <li><a href="dashboard.html#profile">Profile Settings</a></li> 
+                    <li><a href="dashboard.html#subscriptions">My Subscriptions</a></li> 
+                    <li><a href="#" id="logoutButtonSidebar">Logout</a></li>
+                </ul>
+                <div class="theme-switch-wrapper">
+                    <label class="theme-switch-label" for="themeSwitch">Dark Mode</label>
+                    <label class="theme-switch">
+                        <input type="checkbox" id="themeSwitch">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+            </nav>
+        </aside>
+
+        <div class="main-content">
+            <!-- Left Panel - Configuration -->
+            <div class="config-panel">
+                <h2 class="panel-title">⚙️ Backtest Configuration</h2>
+                
+                <!-- Backtest Usage Info -->
+                <div class="config-section">
+                    <div class="section-title">Backtest Usage</div>
+                    <p>Daily Backtest Calls: <span id="dailyBacktestCalls">0</span> / <span id="dailyBacktestLimit">--</span></p>
+                </div>
+
+                <!-- Strategy Selection -->
+                <div class="config-section">
+                    <div class="section-title">Strategy Selection</div>
+                    <div class="form-group">
+                        <label class="form-label">Trading Strategy</label>
+                        <select id="strategySelect" class="form-select">
+                            <option value="">Loading strategies...</option>
+                        </select>
+                    </div>
+                    <div id="strategyDescription" class="strategy-description" style="display: none;"></div>
+                </div>
+
+                <!-- Market Data -->
+                <div class="config-section">
+                    <div class="section-title">Market Data</div>
+                    <div class="form-group">
+                        <label class="form-label">Exchange</label>
+                        <select id="exchangeSelect" class="form-select">
+                            <!-- Options will be dynamically loaded from backend -->
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Symbol</label>
+                        <select id="symbolSelect" class="form-select">
+                            <option value="BTC-USD">BTC-USD</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Timeframe</label>
+                        <select id="timeframeSelect" class="form-select">
+                            <option value="1h">1 Hour</option>
+                            <option value="4h">4 Hours</option>
+                            <option value="1d">1 Day</option>
+                            <option value="1w">1 Week</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Date Range -->
+                <div class="config-section">
+                    <div class="section-title">Date Range</div>
+                    <div class="form-group">
+                        <label class="form-label">Start Date</label>
+                        <input type="date" id="startDate" class="form-input">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">End Date</label>
+                        <input type="date" id="endDate" class="form-input">
+                    </div>
+                </div>
+
+                <!-- Capital -->
+                <div class="config-section">
+                    <div class="section-title">Capital Settings</div>
+                    <div class="form-group">
+                        <label class="form-label">Initial Capital ($)</label>
+                        <input type="number" id="initialCapital" class="form-input" value="10000" min="1000" step="1000">
+                    </div>
+                </div>
+
+                <!-- Strategy Parameters -->
+                <div class="config-section" id="strategyParametersSection" style="display: none;">
+                    <div class="section-title">Strategy Parameters</div>
+                    <div id="strategyParameters" class="parameter-grid"></div>
+                </div>
+
+                <!-- Run Backtest Button -->
+                <button id="runBacktestBtn" class="run-backtest-btn" disabled>
+                    <span>🚀</span>
+                    Run Backtest
+                </button>
+            </div>
+
+            <!-- Right Panel - Results -->
+            <div class="results-panel">
+                <!-- Results Header -->
+                <div class="results-header">
+                    <h1 class="results-title">Professional Backtesting Results</h1>
+                    <p class="results-subtitle">TradingView-style algorithmic trading strategy analysis</p>
+                </div>
+
+                <!-- Results Content -->
+                <div id="resultsContent">
+                    <!-- Initial State -->
+                    <div id="initialState" class="loading">
+                        <div style="text-align: center;">
+                            <h3>📊 Ready for Professional Backtesting</h3>
+                            <p>Configure your strategy parameters and click "Run Backtest" to begin comprehensive analysis.</p>
+                        </div>
+                    </div>
+
+                    <!-- Loading State -->
+                    <div id="loadingState" class="loading" style="display: none;">
+                        <div class="spinner"></div>
+                        <p>Running professional backtest analysis...</p>
+                    </div>
+
+                    <!-- Error State -->
+                    <div id="errorState" style="display: none;">
+                        <div class="error-message" id="errorMessage"></div>
+                    </div>
+
+                    <!-- Success State -->
+                    <div id="successState" style="display: none;">
+                        <!-- Performance Metrics -->
+                        <div class="metrics-grid" id="performanceMetrics"></div>
+
+                        <!-- Chart Container -->
+                        <div class="chart-container">
+                            <div class="chart-header">
+                                <h3 class="chart-title">📈 Price Chart & Trading Signals</h3>
+                                <div class="chart-controls">
+                                    <button class="chart-btn active" data-chart="candlestick">Candlestick</button>
+                                    <button class="chart-btn" data-chart="line">Line</button>
+                                </div>
+                            </div>
+                            <div id="tradingview_chart"></div>
+                        </div>
+
+                        <!-- Trade History -->
+                        <div class="trades-container">
+                            <h3 style="margin-bottom: 1rem; color: var(--text-primary);">📋 Trade Execution Log</h3>
+                            <div style="overflow-x: auto;">
+                                <table class="trades-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Date</th>
+                                            <th>Type</th>
+                                            <th>Price</th>
+                                            <th>Quantity</th>
+                                            <th>P&L</th>
+                                            <th>Reason</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="tradesTableBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="js/auth.js"></script>
+    <script src="js/theme.js"></script>
+    <script>
+        class ProfessionalBacktestingInterface {
+            constructor() {
+                this.chart = null;
+                this.strategies = {};
+                this.marketData = {};
+                this.currentResults = null;
+                
+                this.init();
+            }
+
+            async init() {
+                await this.loadStrategies();
+                await this.loadMarketData();
+                this.setupEventListeners();
+                this.setDefaultDates();
+            }
+
+            async loadStrategies() {
+                try {
+                    const token = localStorage.getItem('access_token');
+                    const response = await fetch('/api/v1/backtests/strategies', {
+                        headers: {
+                            'Authorization': `Bearer ${token}`,
+                            'Content-Type': 'application/json'
+                        }
+                    });
+
+                    if (response.ok) {
+                        const data = await response.json();
+                        this.strategies = data.strategies;
+                        this.populateStrategySelect();
+                    } else {
+                        console.error('Failed to load strategies');
+                        this.showError('Failed to load trading strategies');
+                    }
+                } catch (error) {
+                    console.error('Error loading strategies:', error);
+                    this.showError('Error loading strategies: ' + error.message);
+                }
+            }
+
+            async loadMarketData() {
+                try {
+                    const token = localStorage.getItem('access_token');
+                    const response = await fetch('/api/v1/backtests/market-data', {
+                        headers: {
+                            'Authorization': `Bearer ${token}`,
+                            'Content-Type': 'application/json'
+                        }
+                    });
+
+                    if (response.ok) {
+                        const data = await response.json();
+                        this.marketData = data.market_data;
+                        this.populateMarketDataSelects();
+                    } else {
+                        console.error('Failed to load market data');
+                    }
+                } catch (error) {
+                    console.error('Error loading market data:', error);
+                }
+            }
+
+            populateStrategySelect() {
+                const select = document.getElementById('strategySelect');
+                select.innerHTML = '<option value="">Select a strategy...</option>';
+                
+                Object.entries(this.strategies).forEach(([id, strategy]) => {
+                    const option = document.createElement('option');
+                    option.value = id;
+                    option.textContent = strategy.name;
+                    select.appendChild(option);
+                });
+            }
+
+            populateMarketDataSelects() {
+                this.updateSymbolSelect();
+                this.updateTimeframeSelect();
+            }
+
+            updateSymbolSelect() {
+                const exchangeSelect = document.getElementById('exchangeSelect');
+                const symbolSelect = document.getElementById('symbolSelect');
+                const selectedExchange = exchangeSelect.value;
+                
+                symbolSelect.innerHTML = '';
+                
+                if (this.marketData.exchanges && this.marketData.exchanges[selectedExchange]) {
+                    const symbols = this.marketData.exchanges[selectedExchange].symbols;
+                    symbols.forEach(symbol => {
+                        const option = document.createElement('option');
+                        option.value = symbol;
+                        option.textContent = symbol;
+                        symbolSelect.appendChild(option);
+                    });
+                }
+            }
+
+            updateTimeframeSelect() {
+                const exchangeSelect = document.getElementById('exchangeSelect');
+                const timeframeSelect = document.getElementById('timeframeSelect');
+                const selectedExchange = exchangeSelect.value;
+                
+                timeframeSelect.innerHTML = '';
+                
+                if (this.marketData.exchanges && this.marketData.exchanges[selectedExchange]) {
+                    const timeframes = this.marketData.exchanges[selectedExchange].timeframes;
+                    timeframes.forEach(tf => {
+                        const option = document.createElement('option');
+                        option.value = tf;
+                        option.textContent = this.formatTimeframe(tf);
+                        timeframeSelect.appendChild(option);
+                    });
+                }
+            }
+
+            formatTimeframe(tf) {
+                const timeframeMap = {
+                    '1m': '1 Minute', '5m': '5 Minutes', '15m': '15 Minutes', '30m': '30 Minutes',
+                    '1h': '1 Hour', '4h': '4 Hours', '6h': '6 Hours', '1d': '1 Day',
+                    '1w': '1 Week', '1mo': '1 Month'
+                };
+                return timeframeMap[tf] || tf;
+            }
+
+            setupEventListeners() {
+                document.getElementById('strategySelect').addEventListener('change', (e) => {
+                    this.onStrategyChange(e.target.value);
+                });
+
+                document.getElementById('exchangeSelect').addEventListener('change', () => {
+                    this.updateSymbolSelect();
+                    this.updateTimeframeSelect();
+                });
+
+                document.getElementById('runBacktestBtn').addEventListener('click', () => {
+                    this.runBacktest();
+                });
+
+                this.setupFormValidation();
+            }
+
+            onStrategyChange(strategyId) {
+                const strategy = this.strategies[strategyId];
+                
+                if (strategy) {
+                    const descElement = document.getElementById('strategyDescription');
+                    descElement.textContent = strategy.description;
+                    descElement.style.display = 'block';
+                    
+                    this.renderStrategyParameters(strategy.parameters);
+                    this.validateForm();
+                } else {
+                    document.getElementById('strategyDescription').style.display = 'none';
+                    document.getElementById('strategyParametersSection').style.display = 'none';
+                    this.validateForm();
+                }
+            }
+
+            renderStrategyParameters(parameters) {
+                const container = document.getElementById('strategyParameters');
+                const section = document.getElementById('strategyParametersSection');
+                
+                container.innerHTML = '';
+                
+                if (Object.keys(parameters).length === 0) {
+                    section.style.display = 'none';
+                    return;
+                }
+                
+                section.style.display = 'block';
+                
+                Object.entries(parameters).forEach(([key, param]) => {
+                    const formGroup = document.createElement('div');
+                    formGroup.className = 'form-group';
+                    
+                    const label = document.createElement('label');
+                    label.className = 'form-label';
+                    label.textContent = param.label || key;
+                    
+                    let input;
+                    
+                    if (param.type === 'int' || param.type === 'float') {
+                        input = document.createElement('input');
+                        input.type = 'number';
+                        input.className = 'form-input';
+                        input.value = param.default || 0;
+                        input.step = param.type === 'float' ? 0.1 : 1;
+                        if (param.min !== undefined) input.min = param.min;
+                        if (param.max !== undefined) input.max = param.max;
+                    } else if (param.options) {
+                        input = document.createElement('select');
+                        input.className = 'form-select';
+                        param.options.forEach(option => {
+                            const optionElement = document.createElement('option');
+                            optionElement.value = option;
+                            optionElement.textContent = option;
+                            if (option === param.default) optionElement.selected = true;
+                            input.appendChild(optionElement);
+                        });
+                    } else {
+                        input = document.createElement('input');
+                        input.type = 'text';
+                        input.className = 'form-input';
+                        input.value = param.default || '';
+                    }
+                    
+                    input.id = `param_${key}`;
+                    input.addEventListener('change', () => this.validateForm());
+                    
+                    formGroup.appendChild(label);
+                    formGroup.appendChild(input);
+                    container.appendChild(formGroup);
+                });
+            }
+
+            setupFormValidation() {
+                const inputs = ['strategySelect', 'exchangeSelect', 'symbolSelect', 'timeframeSelect', 'startDate', 'endDate', 'initialCapital'];
+                inputs.forEach(id => {
+                    const element = document.getElementById(id);
+                    if (element) {
+                        element.addEventListener('change', () => this.validateForm());
+                        element.addEventListener('input', () => this.validateForm());
+                    }
+                });
+            }
+
+            validateForm() {
+                const strategy = document.getElementById('strategySelect').value;
+                const exchange = document.getElementById('exchangeSelect').value;
+                const symbol = document.getElementById('symbolSelect').value;
+                const timeframe = document.getElementById('timeframeSelect').value;
+                const startDate = document.getElementById('startDate').value;
+                const endDate = document.getElementById('endDate').value;
+                const capital = document.getElementById('initialCapital').value;
+                
+                const isValid = strategy && exchange && symbol && timeframe && startDate && endDate && capital && parseFloat(capital) > 0;
+                
+                document.getElementById('runBacktestBtn').disabled = !isValid;
+            }
+
+            setDefaultDates() {
+                const endDate = new Date();
+                const startDate = new Date();
+                startDate.setMonth(startDate.getMonth() - 3);
+                
+                document.getElementById('endDate').value = endDate.toISOString().split('T')[0];
+                document.getElementById('startDate').value = startDate.toISOString().split('T')[0];
+            }
+
+            async runBacktest() {
+                this.showLoadingState();
+                
+                try {
+                    const config = this.getBacktestConfig();
+                    const token = localStorage.getItem('access_token');
+                    
+                    const response = await fetch('/api/v1/backtests/run', {
+                        method: 'POST',
+                        headers: {
+                            'Authorization': `Bearer ${token}`,
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify(config)
+                    });
+                    
+                    const data = await response.json();
+                    
+                    if (response.ok && data.status === 'success') {
+                        this.currentResults = data.results;
+                        this.showResults(data.results);
+                    } else {
+                        this.showError(data.message || 'Backtest failed');
+                    }
+                } catch (error) {
+                    console.error('Backtest error:', error);
+                    this.showError('Error running backtest: ' + error.message);
+                }
+            }
+
+            getBacktestConfig() {
+                const strategyParameters = {};
+                const strategy = this.strategies[document.getElementById('strategySelect').value];
+                
+                if (strategy && strategy.parameters) {
+                    Object.keys(strategy.parameters).forEach(key => {
+                        const input = document.getElementById(`param_${key}`);
+                        if (input) {
+                            let value = input.value;
+                            const param = strategy.parameters[key];
+                            
+                            if (param.type === 'int') {
+                                value = parseInt(value);
+                            } else if (param.type === 'float') {
+                                value = parseFloat(value);
+                            } else if (param.type === 'bool') {
+                                value = value === 'true' || value === true;
+                            }
+                            
+                            strategyParameters[key] = value;
+                        }
+                    });
+                }
+                
+                return {
+                    strategy_id: document.getElementById('strategySelect').value,
+                    exchange: document.getElementById('exchangeSelect').value,
+                    symbol: document.getElementById('symbolSelect').value,
+                    timeframe: document.getElementById('timeframeSelect').value,
+                    start_date: document.getElementById('startDate').value + 'T00:00:00Z',
+                    end_date: document.getElementById('endDate').value + 'T23:59:59Z',
+                    initial_capital: parseFloat(document.getElementById('initialCapital').value),
+                    parameters: strategyParameters
+                };
+            }
+
+            showLoadingState() {
+                document.getElementById('initialState').style.display = 'none';
+                document.getElementById('errorState').style.display = 'none';
+                document.getElementById('successState').style.display = 'none';
+                document.getElementById('loadingState').style.display = 'flex';
+            }
+
+            showError(message) {
+                document.getElementById('loadingState').style.display = 'none';
+                document.getElementById('successState').style.display = 'none';
+                document.getElementById('initialState').style.display = 'none';
+                document.getElementById('errorMessage').textContent = message;
+                document.getElementById('errorState').style.display = 'block';
+            }
+
+            showResults(results) {
+                document.getElementById('loadingState').style.display = 'none';
+                document.getElementById('errorState').style.display = 'none';
+                document.getElementById('initialState').style.display = 'none';
+                
+                this.renderPerformanceMetrics(results.analysis || {});
+                this.renderChart(results.chart_data || {});
+                this.renderTradeHistory(results.trades_log || []);
+                
+                document.getElementById('successState').style.display = 'block';
+            }
+
+            renderPerformanceMetrics(analysis) {
+                const container = document.getElementById('performanceMetrics');
+                container.innerHTML = '';
+                
+                const metrics = [
+                    { label: 'Total Return', value: (analysis.total_return || 0).toFixed(2) + '%', className: analysis.total_return >= 0 ? 'positive' : 'negative' },
+                    { label: 'Net Profit', value: '$' + (analysis.net_profit || 0).toFixed(2), className: analysis.net_profit >= 0 ? 'positive' : 'negative' },
+                    { label: 'Total Trades', value: analysis.total_trades || 0 },
+                    { label: 'Win Rate', value: (analysis.win_rate || 0).toFixed(1) + '%' },
+                    { label: 'Profit Factor', value: (analysis.profit_factor || 0).toFixed(2) },
+                    { label: 'Max Drawdown', value: (analysis.max_drawdown || 0).toFixed(2) + '%', className: 'negative' },
+                    { label: 'Sharpe Ratio', value: (analysis.sharpe_ratio || 0).toFixed(2) },
+                    { label: 'Volatility', value: (analysis.volatility || 0).toFixed(2) + '%' }
+                ];
+                
+                metrics.forEach(metric => {
+                    const card = document.createElement('div');
+                    card.className = 'metric-card';
+                    
+                    card.innerHTML = `
+                        <div class="metric-label">${metric.label}</div>
+                        <div class="metric-value ${metric.className || ''}">${metric.value}</div>
+                    `;
+                    
+                    container.appendChild(card);
+                });
+            }
+
+            renderChart(chartData) {
+                const container = document.getElementById('tradingview_chart');
+                container.innerHTML = '';
+                
+                if (!chartData.candlestick || chartData.candlestick.length === 0) {
+                    container.innerHTML = '<div style="display: flex; justify-content: center; align-items: center; height: 100%; color: var(--text-muted);">No chart data available</div>';
+                    return;
+                }
+                
+                const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+                
+                this.chart = LightweightCharts.createChart(container, {
+                    width: container.clientWidth,
+                    height: 500,
+                    layout: {
+                        background: { color: isDark ? '#0f172a' : '#ffffff' },
+                        textColor: isDark ? '#f8fafc' : '#0f172a',
+                    },
+                    grid: {
+                        vertLines: { color: isDark ? '#475569' : '#e2e8f0' },
+                        horzLines: { color: isDark ? '#475569' : '#e2e8f0' },
+                    },
+                    crosshair: {
+                        mode: LightweightCharts.CrosshairMode.Normal,
+                    },
+                    rightPriceScale: {
+                        borderColor: isDark ? '#475569' : '#e2e8f0',
+                    },
+                    timeScale: {
+                        borderColor: isDark ? '#475569' : '#e2e8f0',
+                        timeVisible: true,
+                        secondsVisible: false,
+                    },
+                });
+                
+                const candlestickSeries = this.chart.addCandlestickSeries({
+                    upColor: '#22c55e',
+                    downColor: '#ef4444',
+                    borderUpColor: '#22c55e',
+                    borderDownColor: '#ef4444',
+                    wickUpColor: '#22c55e',
+                    wickDownColor: '#ef4444',
+                });
+                
+                candlestickSeries.setData(chartData.candlestick);
+                
+                if (chartData.indicators) {
+                    Object.entries(chartData.indicators).forEach(([name, data], index) => {
+                        if (data && data.length > 0) {
+                            const colors = ['#3b82f6', '#f59e0b', '#8b5cf6', '#10b981', '#f97316'];
+                            const lineSeries = this.chart.addLineSeries({
+                                color: colors[index % colors.length],
+                                lineWidth: 2,
+                                title: name.toUpperCase()
+                            });
+                            lineSeries.setData(data);
+                        }
+                    });
+                }
+                
+                if (chartData.trades && chartData.trades.length > 0) {
+                    const markers = chartData.trades.map(trade => ({
+                        time: trade.time / 1000,
+                        position: trade.side === 'buy' ? 'belowBar' : 'aboveBar',
+                        color: trade.side === 'buy' ? '#22c55e' : '#ef4444',
+                        shape: trade.side === 'buy' ? 'arrowUp' : 'arrowDown',
+                        text: `${trade.side.toUpperCase()}: $${trade.price.toFixed(2)}`
+                    }));
+                    
+                    candlestickSeries.setMarkers(markers);
+                }
+                
+                window.addEventListener('resize', () => {
+                    if (this.chart) {
+                        this.chart.applyOptions({ width: container.clientWidth });
+                    }
+                });
+            }
+
+            renderTradeHistory(trades) {
+                const tbody = document.getElementById('tradesTableBody');
+                tbody.innerHTML = '';
+                
+                if (trades.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-muted);">No trades executed</td></tr>';
+                    return;
+                }
+                
+                trades.forEach(trade => {
+                    const row = document.createElement('tr');
+                    const pnlClass = trade.pnl_realized >= 0 ? 'positive' : 'negative';
+                    const pnlSign = trade.pnl_realized >= 0 ? '+' : '';
+                    
+                    row.innerHTML = `
+                        <td>${moment(trade.timestamp).format('MMM DD HH:mm')}</td>
+                        <td><span style="text-transform: uppercase; font-weight: 600;">${trade.type}</span></td>
+                        <td>$${trade.price.toFixed(2)}</td>
+                        <td>${trade.quantity.toFixed(6)}</td>
+                        <td class="trade-pnl ${pnlClass}">${pnlSign}$${trade.pnl_realized.toFixed(2)}</td>
+                        <td>${trade.reason || '-'}</td>
+                    `;
+                    
+                    tbody.appendChild(row);
+                });
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            new ProfessionalBacktestingInterface();
+        });
+    </script>
+</body>
+</html>
