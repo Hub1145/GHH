@@ -181,17 +181,27 @@ class BacktestResult(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
     strategy_id = db.Column(db.Integer, db.ForeignKey('strategies.id'), nullable=False)
+    exchange = db.Column(db.String(50))
+    pair = db.Column(db.String(20))
+    timeframe = db.Column(db.String(10))
     start_date = db.Column(db.DateTime, nullable=False)
     end_date = db.Column(db.DateTime, nullable=False)
-    initial_capital = db.Column(db.Float, nullable=False)
-    final_capital = db.Column(db.Float, nullable=False)
-    total_return = db.Column(db.Float, nullable=False)
-    max_drawdown = db.Column(db.Float, nullable=False)
-    sharpe_ratio = db.Column(db.Float, nullable=True)
-    number_of_trades = db.Column(db.Integer, nullable=False)
-    win_rate = db.Column(db.Float, nullable=False)
-    result_data = db.Column(db.JSON, nullable=True)
+    parameters = db.Column(db.JSON)
+
+    # Store complete trade history
+    trades = db.Column(db.JSON)  # Array of all trades
+    daily_balances = db.Column(db.JSON)  # Daily portfolio snapshots
+
+    # Cached metrics
+    metrics = db.Column(db.JSON)  # Overall metrics
+    metrics_1m = db.Column(db.JSON)  # Last 1 month metrics
+    metrics_3m = db.Column(db.JSON)  # Last 3 months metrics
+    metrics_6m = db.Column(db.JSON)  # Last 6 months metrics
+    chart_data = db.Column(db.JSON)  # Chart data
+
+    status = db.Column(db.String(50))
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    cache_expires_at = db.Column(db.DateTime)
 
 class LiveTradingSession(db.Model):
     """Live trading session management."""

@@ -1,6 +1,6 @@
 import logging
 import numpy as np
-import talib
+from ta.trend import MACD
 import pandas as pd # Corrected import
 from decimal import Decimal, ROUND_DOWN, ROUND_UP, ROUND_HALF_UP, getcontext
 import json 
@@ -311,7 +311,10 @@ class MACDForecastMTFStrategy:
             return None, None, None
             
         if len(close_prices) < slow: return None, None, None
-        macd, signal_line, hist = talib.MACD(close_prices, fastperiod=fast, slowperiod=slow, signalperiod=signal)
+        macd_indicator = MACD(close=pd.Series(close_prices), window_slow=slow, window_fast=fast, window_sign=signal)
+        macd = macd_indicator.macd()
+        signal_line = macd_indicator.macd_signal()
+        hist = macd_indicator.macd_diff()
         return macd, signal_line, hist
 
     def _determine_trend(self, macd_value, signal_value):

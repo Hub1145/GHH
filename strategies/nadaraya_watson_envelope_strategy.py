@@ -1,6 +1,8 @@
 import logging
 import numpy as np
-import talib
+from ta.volatility import average_true_range, bollinger_hband, bollinger_lband
+from ta.trend import ema_indicator, sma_indicator
+from ta.momentum import stoch
 import pandas as pd
 from decimal import Decimal, ROUND_DOWN, ROUND_UP, ROUND_HALF_UP, getcontext
 import json
@@ -228,21 +230,20 @@ class NadarayaWatsonEnvelopeStrategy: # Renamed class
         metric_values = np.full(len(actual_prices_np), np.nan)
         
         if metric_type == "ATR":
-            # ATR calculation needs high, low, close. We only have close and y_hat.
-            # A common proxy for ATR of residuals is to use MA of absolute residuals.
-            # Alternatively, if full OHLC is available, calculate True Range of residuals (more complex)
-            # For simplicity, using Moving Average of Absolute Residuals as a proxy for ATR-like volatility of residuals
             if lookback > 0 and len(abs_residuals) >= lookback:
-                 metric_values = talib.SMA(abs_residuals, timeperiod=lookback)
+                metric_values = sma_indicator(pd.Series(abs_residuals), window=lookback).to_numpy()
         elif metric_type == "StdDev":
             if lookback > 0 and len(residuals) >= lookback:
-                metric_values = talib.STDDEV(residuals, timeperiod=lookback, nbdev=1) # nbdev=1 for 1 std dev
+                # ta library doesn't have a direct stddev function, but it can be derived from bollinger bands
+                hband = bollinger_hband(pd.Series(residuals), window=lookback, window_dev=1)
+                lband = bollinger_lband(pd.Series(residuals), window=lookback, window_dev=1)
+                metric_values = ((hband - lband) / 2).to_numpy()
         
         return metric_values
 
     def run_backtest(self, ohlcv_data: pd.DataFrame, initial_capital: float, params: dict) -> Dict[str, Any]:
         self.logger.info(f"[{self.name}-{self.trading_pair}] Starting backtest...")
-        self._initialize_parameters(params) # Apply backtest-specific parameters
+        self._initialize_parameters(params)
 
         if not isinstance(ohlcv_data.index, pd.DatetimeIndex):
             ohlcv_data['timestamp'] = pd.to_datetime(ohlcv_data['timestamp'])
@@ -250,44 +251,34 @@ class NadarayaWatsonEnvelopeStrategy: # Renamed class
 
         close_prices_np = ohlcv_data['close'].to_numpy(dtype=float)
 
-        # 1. Nadaraya-Watson Estimator (y_hat - the midline)
         y_hat = self._causal_nadaraya_watson_estimator(close_prices_np, self.nw_h_bandwidth, self.nw_yhat_lookback)
         
-        # 2. Envelope Bands
         residuals_metric = self._calculate_residuals_metric(close_prices_np, y_hat, self.nw_residual_lookback, self.nw_env_type)
         upper_band = y_hat + (residuals_metric * self.nw_env_multiplier)
         lower_band = y_hat - (residuals_metric * self.nw_env_multiplier)
 
-        # 3. Trend: Linear Regression Channel (on y_hat or close)
-        # Using talib.LINEARREG_SLOPE on y_hat to determine trend direction might be simpler than full channel
-        # For a channel, you'd typically use LINEARREG on price, then get angle or check if price is above/below.
-        # Let's use LINEARREG_SLOPE on y_hat to indicate trend of the NW estimator itself.
-        linreg_source = y_hat # or close_prices_np
-        valid_linreg_source_for_slope = linreg_source[~np.isnan(linreg_source)] # Remove NaNs for TA-Lib
+        linreg_source = y_hat
+        valid_linreg_source_for_slope = linreg_source[~np.isnan(linreg_source)]
         
         trend_slope_values = np.full(len(linreg_source), np.nan)
         if len(valid_linreg_source_for_slope) >= self.trend_linreg_lookback:
-            slope_calc = talib.LINEARREG_SLOPE(valid_linreg_source_for_slope, timeperiod=self.trend_linreg_lookback)
-            # Pad slope_calc to match original length of linreg_source
-            nan_padding_count = len(linreg_source) - len(slope_calc)
-            trend_slope_values = np.pad(slope_calc, (nan_padding_count, 0), 'constant', constant_values=np.nan)
+            x = np.arange(len(valid_linreg_source_for_slope))
+            slope, _, _, _, _ = np.polyfit(x, valid_linreg_source_for_slope, 1, full=True)
+            trend_slope_values[len(linreg_source) - len(valid_linreg_source_for_slope):] = slope
 
-
-        # 4. Trend: EMA Slope (on y_hat or close)
-        ema_source = y_hat # or close_prices_np
+        ema_source = y_hat
         valid_ema_source = ema_source[~np.isnan(ema_source)]
         
         ema_values = np.full(len(ema_source), np.nan)
         ema_slope_values = np.full(len(ema_source), np.nan)
 
         if len(valid_ema_source) >= self.trend_ema_slope_period:
-            ema_calc = talib.EMA(valid_ema_source, timeperiod=self.trend_ema_slope_period)
+            ema_calc = ema_indicator(pd.Series(valid_ema_source), window=self.trend_ema_slope_period).to_numpy()
             nan_padding_ema = len(ema_source) - len(ema_calc)
             ema_values = np.pad(ema_calc, (nan_padding_ema, 0), 'constant', constant_values=np.nan)
             
-            # Calculate slope of EMA: (EMA_today - EMA_yesterday)
-            ema_slope_values[1:] = ema_values[1:] - ema_values[:-1] # Difference calculation, first will be NaN
-            ema_slope_values[0] = np.nan # Explicitly set the first slope to NaN
+            ema_slope_values[1:] = ema_values[1:] - ema_values[:-1]
+            ema_slope_values[0] = np.nan
 
 
         # Combine into DataFrame for iteration

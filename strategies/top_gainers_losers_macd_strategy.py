@@ -1,6 +1,6 @@
 import logging
 import numpy as np
-import talib
+from ta.trend import MACD
 import ccxt # For type hints if needed
 import json
 from datetime import datetime
@@ -211,10 +211,11 @@ class TopGainersLosersMACD:
         closes_np = ohlcv_data['close'].to_numpy(dtype=float)
         opens_np = ohlcv_data['open'].to_numpy(dtype=float)
         
-        macd, signal, hist = talib.MACD(closes_np, 
-                                        fastperiod=self.macd_fast_period, 
-                                        slowperiod=self.macd_slow_period, 
-                                        signalperiod=self.macd_signal_period)
+        macd_indicator = MACD(close=pd.Series(closes_np),
+                                window_slow=self.macd_slow_period,
+                                window_fast=self.macd_fast_period,
+                                window_sign=self.macd_signal_period)
+        hist = macd_indicator.macd_diff().to_numpy()
 
         df = ohlcv_data.copy()
         df['macd_hist'] = hist

@@ -9,12 +9,81 @@ from datetime import datetime, timedelta
 import logging
 from backend.strategy_manager import strategy_manager
 from backend.backtest_engine import backtest_engine
-from backend.flask_models import db, User, Strategy
- 
- # Create blueprint
+from backend.flask_models import db, User, Strategy, BacktestResult
+from backend.flask_celery import celery
+
+# Create blueprint
 backtesting_bp = Blueprint('backtesting', __name__)
 logger = logging.getLogger(__name__)
 DEFAULT_DAILY_BACKTEST_LIMIT = 20 # A reasonable default for free users on 8GB RAM
+
+def _calculate_metrics_for_period(trades, period_days):
+    """Helper to calculate metrics for a specific period."""
+    if not trades:
+        return {}
+
+    cutoff_date = datetime.utcnow() - timedelta(days=period_days)
+    period_trades = [t for t in trades if datetime.fromisoformat(t['timestamp']) >= cutoff_date]
+
+    if not period_trades:
+        return {
+            'total_trades': 0,
+            'win_rate': 0,
+            'profit_factor': 0,
+            'net_profit': 0
+        }
+
+    winning_trades = [t for t in period_trades if t.get('pnl_realized', 0) > 0]
+    gross_profit = sum(t['pnl_realized'] for t in winning_trades)
+    gross_loss = abs(sum(t['pnl_realized'] for t in period_trades if t.get('pnl_realized', 0) < 0))
+
+    return {
+        'total_trades': len(period_trades),
+        'win_rate': (len(winning_trades) / len(period_trades) * 100) if period_trades else 0,
+        'profit_factor': (gross_profit / gross_loss) if gross_loss > 0 else 0,
+        'net_profit': sum(t.get('pnl_realized', 0) for t in period_trades)
+    }
+
+@celery.task(bind=True)
+def run_backtest_task(self, user_id, backtest_params):
+    """Celery task to run a backtest in the background."""
+    try:
+        results = backtest_engine.run_backtest(**backtest_params)
+
+        new_backtest = BacktestResult(
+            user_id=user_id,
+            strategy_id=backtest_params['strategy_id'],
+            exchange=backtest_params['exchange'],
+            pair=backtest_params['symbol'],
+            timeframe=backtest_params['timeframe'],
+            start_date=backtest_params['start_date'],
+            end_date=backtest_params['end_date'],
+            parameters=backtest_params['strategy_parameters'],
+            trades=results['trades'],
+            daily_balances=results['daily_balances'],
+            metrics=results['metrics'],
+            metrics_1m=_calculate_metrics_for_period(results['trades'], 30),
+            metrics_3m=_calculate_metrics_for_period(results['trades'], 90),
+            metrics_6m=_calculate_metrics_for_period(results['trades'], 180),
+            chart_data=results['chart_data'],
+            status='completed',
+            cache_expires_at=datetime.utcnow() + timedelta(days=1)
+        )
+        db.session.add(new_backtest)
+        db.session.commit()
+
+        return {
+            'metrics': new_backtest.metrics,
+            'metrics_1m': new_backtest.metrics_1m,
+            'metrics_3m': new_backtest.metrics_3m,
+            'metrics_6m': new_backtest.metrics_6m,
+            'trades': new_backtest.trades,
+            'chart_data': new_backtest.chart_data
+        }
+    except Exception as e:
+        logger.error(f"Backtest task failed: {e}", exc_info=True)
+        self.update_state(state='FAILURE', meta={'exc_type': type(e).__name__, 'exc_message': str(e)})
+        raise
 
 def check_and_update_backtest_limit(user_id):
    """Checks and updates the user's daily backtest call limit."""
@@ -35,136 +104,113 @@ def check_and_update_backtest_limit(user_id):
    # Increment count and commit
    user.daily_backtest_calls += 1
    db.session.commit()
- 
-
-@backtesting_bp.route('/strategies', methods=['GET'])
-@jwt_required()
-def get_strategies():
-    """Get all available strategies and their parameters, filtered by active for backtesting."""
-    try:
-        # Fetch strategies that are active for backtesting
-        active_strategies_for_backtesting = Strategy.query.filter_by(is_active_backtesting=True).all()
-        
-        strategies_data = []
-        for strat_obj in active_strategies_for_backtesting:
-            # Load strategy info to get parameters definition
-            strategy_info = strategy_manager.get_strategy_info(strat_obj.id)
-            if strategy_info:
-                strategies_data.append({
-                    'id': strat_obj.id,
-                    'name': strat_obj.name,
-                    'description': strat_obj.description,
-                    'parameters_definition': strategy_info.get('parameters_definition', {}),
-                    'is_active': strat_obj.is_active, # General active status
-                    'is_active_backtesting': strat_obj.is_active_backtesting, # Specific backtesting active status
-                    'subscription_price_usd': strat_obj.subscription_price_usd
-                })
-        
-        return jsonify({
-            'status': 'success',
-            'strategies': strategies_data
-        }), 200
-    except Exception as e:
-        logger.error(f"Get strategies error: {str(e)}")
-        return jsonify({'status': 'error', 'message': 'Failed to get strategies'}), 500
 
 @backtesting_bp.route('/run', methods=['POST'])
 @jwt_required()
 def run_backtest():
-    """Run a comprehensive backtest with professional analysis."""
+    """Run a backtest, using cached results if available or queuing if not."""
     user_id = get_jwt_identity()
     
     try:
-        # Apply backtest rate limiting
         check_and_update_backtest_limit(user_id)
-
         data = request.get_json()
         
-        # Validate required fields
         required_fields = ['strategy_id', 'symbol', 'exchange', 'timeframe',
                            'start_date', 'end_date', 'initial_capital']
         for field in required_fields:
             if field not in data:
                 return jsonify({'status': 'error', 'message': f'Missing required field: {field}'}), 400
-        
-        # Parse and validate parameters
+
         strategy_id = data['strategy_id']
         symbol = data['symbol']
         exchange = data['exchange']
         timeframe = data['timeframe']
         initial_capital = float(data['initial_capital'])
-        
-        # Parse dates
-        try:
-            start_date = datetime.fromisoformat(data['start_date'].replace('Z', '+00:00'))
-            end_date = datetime.fromisoformat(data['end_date'].replace('Z', '+00:00'))
-        except ValueError:
-            return jsonify({'status': 'error', 'message': 'Invalid date format'}), 400
-        
-        # Validate date range
+        start_date = datetime.fromisoformat(data['start_date'].replace('Z', '+00:00'))
+        end_date = datetime.fromisoformat(data['end_date'].replace('Z', '+00:00'))
+        strategy_parameters = data.get('parameters', {})
+
         if start_date >= end_date:
             return jsonify({'status': 'error', 'message': 'Start date must be before end date'}), 400
         
-        # Enforce max_backtest_days from config for performance
         max_backtest_days = current_app.config.get('MAX_BACKTEST_DAYS', 365)
         if (end_date - start_date).days > max_backtest_days:
             return jsonify({'status': 'error', 'message': f'Backtest duration exceeds maximum allowed {max_backtest_days} days.'}), 400
 
-        if end_date > datetime.utcnow(): # Use utcnow for consistency
+        if end_date > datetime.utcnow():
             end_date = datetime.utcnow()
-        
-        # Get strategy parameters
-        strategy_parameters = data.get('parameters', {})
-        
-        # Validate strategy exists and is active for backtesting
+
         strategy_db_obj = Strategy.query.get(strategy_id)
         if not strategy_db_obj or not strategy_db_obj.is_active_backtesting:
             return jsonify({'status': 'error', 'message': 'Strategy not found or not active for backtesting'}), 400
 
-        # Run the backtest
-        logger.info(f"Starting backtest for user {user_id}: {strategy_id} on {symbol}")
-        
-        results = backtest_engine.run_backtest(
+        cached_result = BacktestResult.query.filter_by(
+            user_id=user_id,
             strategy_id=strategy_id,
-            symbol=symbol,
             exchange=exchange,
+            pair=symbol,
             timeframe=timeframe,
-            start_date=start_date,
-            end_date=end_date,
-            initial_capital=initial_capital,
-            strategy_parameters=strategy_parameters
-        )
+            parameters=strategy_parameters
+        ).order_by(BacktestResult.created_at.desc()).first()
         
-        # Add metadata
-        results['metadata'] = {
-            'user_id': user_id,
+        if cached_result and cached_result.cache_expires_at > datetime.utcnow():
+            return jsonify({'status': 'success', 'results': 'cached', 'data': {
+                'metrics': cached_result.metrics,
+                'metrics_1m': cached_result.metrics_1m,
+                'metrics_3m': cached_result.metrics_3m,
+                'metrics_6m': cached_result.metrics_6m,
+                'trades': cached_result.trades,
+                'chart_data': cached_result.chart_data
+            }})
+
+        backtest_params = {
             'strategy_id': strategy_id,
             'symbol': symbol,
             'exchange': exchange,
             'timeframe': timeframe,
-            'start_date': start_date.isoformat(),
-            'end_date': end_date.isoformat(),
+            'start_date': start_date,
+            'end_date': end_date,
             'initial_capital': initial_capital,
-            'parameters': strategy_parameters,
-            'timestamp': datetime.utcnow().isoformat() # Use utcnow for consistency
+            'strategy_parameters': strategy_parameters
         }
         
-        logger.info(f"Backtest completed for user {user_id}: Total PnL: {results.get('pnl', 0)}")
+        task = run_backtest_task.delay(user_id=user_id, backtest_params=backtest_params)
         
-        return jsonify({
-            'status': 'success',
-            'results': results
-        }), 200
-        
+        return jsonify({'status': 'success', 'results': 'new', 'task_id': task.id}), 202
+
     except ValueError as e:
-        logger.error(f"Validation error in backtest: {str(e)}")
-        # If the error is from check_and_update_backtest_limit, return 429
-        if "Daily backtest limit" in str(e):
-            return jsonify({'status': 'error', 'message': str(e)}), 429
         return jsonify({'status': 'error', 'message': str(e)}), 400
     except Exception as e:
-        logger.error(f"Run backtest error: {str(e)}", exc_info=True) # Log full traceback
+        logger.error(f"Run backtest error: {str(e)}", exc_info=True)
         return jsonify({'status': 'error', 'message': 'Failed to run backtest'}), 500
+
+@backtesting_bp.route('/status/<task_id>', methods=['GET'])
+@jwt_required()
+def get_backtest_status(task_id):
+    """Get the status of a backtest task."""
+    task = run_backtest_task.AsyncResult(task_id)
+
+    if task.state == 'PENDING':
+        response = {
+            'status': 'pending',
+            'message': 'Task is waiting to be executed.'
+        }
+    elif task.state == 'STARTED':
+        response = {
+            'status': 'pending',
+            'message': 'Task is currently being executed.'
+        }
+    elif task.state == 'SUCCESS':
+        response = {
+            'status': 'completed',
+            'data': task.info
+        }
+    else: # FAILURE or other states
+        response = {
+            'status': 'failed',
+            'message': str(task.info)
+        }
+    return jsonify(response)
 
 @backtesting_bp.route('/validate-parameters', methods=['POST'])
 @jwt_required()
