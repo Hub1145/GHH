@@ -1,6 +1,7 @@
 import logging
 import numpy as np
-import talib
+from ta.volatility import bollinger_hband, bollinger_lband, bollinger_mavg
+from ta.trend import ema_indicator, sma_indicator
 import ccxt # Keep for potential type hints if exchange_ccxt is used in live
 from decimal import Decimal, ROUND_DOWN, ROUND_UP, ROUND_HALF_UP, getcontext
 from datetime import datetime # Ensure time is imported if used by helpers
@@ -217,18 +218,20 @@ class TheOrphanStrategy:
 
     def _calculate_indicators(self, ohlcv_df: pd.DataFrame) -> Dict[str, np.ndarray]:
         indicators = {}
-        close_prices = ohlcv_df['close'].to_numpy(dtype=float)
+        close_prices = ohlcv_df['close']
         
-        upper_bb, middle_bb, lower_bb = talib.BBANDS(close_prices, timeperiod=self.bb_length, nbdevup=self.bb_stdev, nbdevdn=self.bb_stdev, matype=0)
-        indicators['upper_bb'] = upper_bb
-        indicators['middle_bb'] = middle_bb
-        indicators['lower_bb'] = lower_bb
+        indicators['upper_bb'] = bollinger_hband(close_prices, window=self.bb_length, window_dev=self.bb_stdev).to_numpy()
+        indicators['middle_bb'] = bollinger_mavg(close_prices, window=self.bb_length).to_numpy()
+        indicators['lower_bb'] = bollinger_lband(close_prices, window=self.bb_length, window_dev=self.bb_stdev).to_numpy()
         
-        indicators['trend_ema'] = talib.EMA(close_prices, timeperiod=self.trend_ema_period)
+        indicators['trend_ema'] = ema_indicator(close_prices, window=self.trend_ema_period).to_numpy()
         
-        vol_std = talib.STDDEV(close_prices, timeperiod=self.vol_filter_stdev_length, nbdev=1) # nbdev=1 for stddev
-        vol_sma_of_std = talib.SMA(vol_std, timeperiod=self.vol_filter_sma_length)
-        indicators['vol_cond'] = vol_std > vol_sma_of_std # True if current vol > its SMA
+        hband = bollinger_hband(close_prices, window=self.vol_filter_stdev_length, window_dev=1)
+        lband = bollinger_lband(close_prices, window=self.vol_filter_stdev_length, window_dev=1)
+        vol_std = ((hband - lband) / 2)
+
+        vol_sma_of_std = sma_indicator(vol_std, window=self.vol_filter_sma_length)
+        indicators['vol_cond'] = (vol_std > vol_sma_of_std).to_numpy()
         
         return indicators
 

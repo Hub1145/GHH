@@ -182,7 +182,22 @@ class BacktestEngine:
             )
             
             self.logger.info(f"Backtest completed successfully for {strategy_id}")
-            return detailed_results
+
+            # Prepare data for database storage
+            db_results = {
+                "trades": backtest_results.get('trades_log', []),
+                "daily_balances": backtest_results.get('equity_curve', []),
+                "metrics": detailed_results.get('analysis', {}),
+                "chart_data": detailed_results.get('chart_data', {}),
+                "parameters": validated_params,
+                "start_date": start_date,
+                "end_date": end_date,
+                "exchange": exchange,
+                "pair": symbol,
+                "timeframe": timeframe
+            }
+
+            return db_results
             
         except Exception as e:
             self.logger.error(f"Backtest error: {str(e)}")
