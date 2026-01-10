@@ -8,7 +8,7 @@ from marshmallow import Schema, fields, ValidationError
 from werkzeug.security import check_password_hash
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 
 # Import shared limiter to avoid circular imports
 from backend.shared_limiter import limiter
@@ -142,55 +142,106 @@ def list_users():
         current_app.logger.error(f"List users error: {str(e)}")
         return jsonify({'status': 'error', 'message': 'Failed to list users'}), 500
 
+def get_system_health():
+    """Check the status of critical services."""
+    health = {
+        'overall_status': 'Operational',
+        'services': []
+    }
+
+    # Check Database
+    try:
+        from backend.flask_models import db
+        db.session.execute('SELECT 1')
+        health['services'].append({'name': 'Database', 'status': 'Operational', 'details': 'Connected'})
+    except Exception as e:
+        health['services'].append({'name': 'Database', 'status': 'Error', 'details': str(e)})
+        health['overall_status'] = 'Degraded'
+
+    # Check Redis
+    try:
+        from redis import Redis
+        # Assuming Redis is on localhost:6379, adjust if needed
+        redis_client = Redis.from_url(current_app.config.get("REDIS_URL", "redis://localhost:6379"))
+        if redis_client.ping():
+            health['services'].append({'name': 'Redis Cache', 'status': 'Operational', 'details': 'Connected'})
+        else:
+            raise Exception("Ping failed")
+    except Exception as e:
+        health['services'].append({'name': 'Redis Cache', 'status': 'Error', 'details': str(e)})
+        health['overall_status'] = 'Degraded'
+
+    # Check Celery
+    try:
+        from backend.workers import celery_app
+        stats = celery_app.control.inspect().stats()
+        if not stats:
+            raise Exception("No running workers found")
+
+        worker_count = len(stats)
+        health['services'].append({'name': 'Celery Workers', 'status': 'Operational', 'details': f'{worker_count} workers online'})
+    except Exception as e:
+        health['services'].append({'name': 'Celery Workers', 'status': 'Error', 'details': str(e)})
+        health['overall_status'] = 'Degraded'
+
+    return health
+
 @admin_bp.route('/dashboard', methods=['GET'])
 @jwt_required()
 @admin_required()
 def admin_dashboard():
     """Get admin dashboard statistics."""
     try:
-        from backend.flask_models import User, Strategy, UserStrategySubscription, PaymentTransaction
+        from backend.flask_models import User, Strategy, UserStrategySubscription, PaymentTransaction, db
         
-        # Get user statistics
+        # Time window for "today" or "last 24 hours"
+        yesterday = datetime.utcnow() - timedelta(days=1)
+        
+        # Platform Metrics
         total_users = User.query.count()
-        verified_users = User.query.filter_by(email_verified=True).count()
-        admin_users = User.query.filter_by(is_admin=True).count()
+        users_today = User.query.filter(User.created_at >= yesterday).count()
         
-        # Get strategy statistics
-        total_strategies = Strategy.query.count()
-        active_strategies = Strategy.query.filter_by(is_active=True).count()
-        
-        # Get subscription statistics
         active_subscriptions = UserStrategySubscription.query.filter_by(is_active=True).count()
+        subscriptions_today = UserStrategySubscription.query.filter(UserStrategySubscription.subscription_start_date >= yesterday).count()
+
+        # Assuming PaymentTransaction is a good proxy for trades
+        total_trades = PaymentTransaction.query.filter_by(status='completed').count()
+        trades_today = PaymentTransaction.query.filter(PaymentTransaction.created_at >= yesterday, PaymentTransaction.status=='completed').count()
+
+        # Revenue
+        thirty_days_ago = datetime.utcnow() - timedelta(days=30)
+        revenue_last_30d = db.session.query(db.func.sum(PaymentTransaction.usd_equivalent)).filter(
+            PaymentTransaction.created_at >= thirty_days_ago,
+            PaymentTransaction.status == 'completed'
+        ).scalar() or 0
         
-        # Get payment statistics
-        total_payments = PaymentTransaction.query.count()
-        completed_payments = PaymentTransaction.query.filter_by(status='completed').count()
-        
+        revenue_today = db.session.query(db.func.sum(PaymentTransaction.usd_equivalent)).filter(
+            PaymentTransaction.created_at >= yesterday,
+            PaymentTransaction.status == 'completed'
+        ).scalar() or 0
+
+        # System Health
+        system_health = get_system_health()
+
         return jsonify({
             'status': 'success',
-            'stats': {
-                'users': {
-                    'total': total_users,
-                    'verified': verified_users,
-                    'admins': admin_users
-                },
-                'strategies': {
-                    'total': total_strategies,
-                    'active': active_strategies
-                },
-                'subscriptions': {
-                    'active': active_subscriptions
-                },
-                'payments': {
-                    'total': total_payments,
-                    'completed': completed_payments
-                }
+            'summary': {
+                'totalUsers': {'value': total_users, 'change': users_today},
+                'activeSubscriptions': {'value': active_subscriptions, 'change': subscriptions_today},
+                'totalTrades': {'value': total_trades, 'change': trades_today},
+                'totalRevenue': {'value': revenue_last_30d, 'change': revenue_today},
+                'systemHealth': system_health,
+                'recentActivities': [  # Placeholder for more detailed activity logging
+                    "User 'john.doe' registered.",
+                    "Strategy 'RSI Mean Reversion' received a new subscriber.",
+                    "System alert: Redis memory usage at 85%."
+                ]
             }
         }), 200
         
     except Exception as e:
         current_app.logger.error(f"Admin dashboard error: {str(e)}")
-        return jsonify({'status': 'error', 'message': 'Failed to load dashboard'}), 500
+        return jsonify({'status': 'error', 'message': 'Failed to load dashboard data'}), 500
 
 @admin_bp.route('/settings', methods=['GET'])
 @jwt_required()

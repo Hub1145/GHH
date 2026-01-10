@@ -3,38 +3,71 @@ console.log("admin_dashboard.js loaded");
 
 document.addEventListener('DOMContentLoaded', () => {
     const authToken = localStorage.getItem('admin_token');
-    const adminInfo = localStorage.getItem('admin_info');
-
-    // Admin authentication check
     if (!authToken) {
         alert("Access Denied. Please log in as admin.");
         window.location.href = 'login.html';
         return;
     }
 
-    // Display admin info if available
-    if (adminInfo) {
-        const info = JSON.parse(adminInfo);
-        console.log('Admin logged in:', info.username);
+    const elements = {
+        totalUsers: document.getElementById('adminTotalUsers'),
+        totalUsersChange: document.getElementById('adminTotalUsersChange'),
+        activeSubscriptions: document.getElementById('adminActiveSubscriptions'),
+        activeSubscriptionsChange: document.getElementById('adminActiveSubscriptionsChange'),
+        totalTrades: document.getElementById('adminTotalTrades'),
+        totalTradesChange: document.getElementById('adminTotalTradesChange'),
+        totalRevenue: document.getElementById('adminTotalRevenue'),
+        totalRevenueChange: document.getElementById('adminTotalRevenueChange'),
+        systemHealthStatus: document.getElementById('systemHealthStatus'),
+        adminRecentActivity: document.getElementById('adminRecentActivity')
+    };
+
+    function renderSystemHealth(health) {
+        if (!elements.systemHealthStatus) return;
+
+        const overallStatusColor = health.overall_status === 'Operational' ? 'var(--success-color)' : 'var(--error-color)';
+        let servicesHtml = '<ul class="system-health-list">';
+
+        health.services.forEach(service => {
+            const serviceStatusColor = service.status === 'Operational' ? 'var(--success-color)' : 'var(--error-color)';
+            servicesHtml += `<li>
+                <strong>${service.name}:</strong>
+                <span style="color: ${serviceStatusColor};">${service.status}</span>
+                <small>(${service.details})</small>
+            </li>`;
+        });
+        servicesHtml += '</ul>';
+
+        elements.systemHealthStatus.innerHTML = `
+            <p class="overall-status">
+                <strong>Overall Status:</strong>
+                <span style="color: ${overallStatusColor}; font-weight: bold;">${health.overall_status}</span>
+            </p>
+            ${servicesHtml}
+        `;
     }
 
-    const adminTotalUsers = document.getElementById('adminTotalUsers');
-    const adminActiveSubscriptions = document.getElementById('adminActiveSubscriptions');
-    const adminTotalStrategies = document.getElementById('adminTotalStrategies');
-    const adminTotalRevenue = document.getElementById('adminTotalRevenue');
-    const adminRecentActivity = document.getElementById('adminRecentActivity');
+    function updateStatCard(valueEl, changeEl, data, isCurrency = false) {
+        if (valueEl && valueEl.firstChild) {
+            valueEl.firstChild.textContent = (isCurrency
+                ? `$${data.value.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`
+                : data.value.toLocaleString()) + ' ';
+        }
+        if (changeEl) {
+            changeEl.textContent = `(+${data.change.toLocaleString()})`;
+            changeEl.style.color = data.change > 0 ? 'var(--success-color)' : 'inherit';
+        }
+    }
 
     async function fetchAdminDashboardData() {
         console.log("Fetching admin dashboard data...");
-        
         try {
-            // Fetch data from the admin dashboard endpoint
-            const response = await fetch(`${window.BACKEND_API_BASE_URL}/api/v1/admin/dashboard-summary`, {
+            const response = await fetch(`${window.BACKEND_API_BASE_URL}/api/v1/admin/dashboard`, {
                 headers: { 'Authorization': `Bearer ${authToken}` }
             });
 
             if (!response.ok) {
-                if (response.status === 401 || response.status === 403) { // Unauthorized or Forbidden
+                if (response.status === 401 || response.status === 403) {
                     alert("Session expired or unauthorized. Please log in again.");
                     window.location.href = 'login.html';
                 }
@@ -44,31 +77,26 @@ document.addEventListener('DOMContentLoaded', () => {
 
             if (data.status === "success" && data.summary) {
                 const summary = data.summary;
-                if (adminTotalUsers) adminTotalUsers.textContent = summary.totalUsers.toLocaleString();
-                if (adminActiveSubscriptions) adminActiveSubscriptions.textContent = summary.activeSubscriptions.toLocaleString();
-                if (adminTotalStrategies) adminTotalStrategies.textContent = summary.totalStrategies.toLocaleString();
-                if (adminTotalRevenue) adminTotalRevenue.textContent = `$${summary.totalRevenueLast30d.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+                updateStatCard(elements.totalUsers, elements.totalUsersChange, summary.totalUsers);
+                updateStatCard(elements.activeSubscriptions, elements.activeSubscriptionsChange, summary.activeSubscriptions);
+                updateStatCard(elements.totalTrades, elements.totalTradesChange, summary.totalTrades);
+                updateStatCard(elements.totalRevenue, elements.totalRevenueChange, summary.totalRevenue, true);
                 
-                if (adminRecentActivity && summary.recentActivities) {
-                    adminRecentActivity.innerHTML = '<ul></ul>';
-                    const ul = adminRecentActivity.querySelector('ul');
-                    summary.recentActivities.forEach(activity => {
-                        const li = document.createElement('li');
-                        li.textContent = activity;
-                        li.style.padding = '3px 0';
-                        ul.appendChild(li);
-                    });
+                if (summary.systemHealth) {
+                    renderSystemHealth(summary.systemHealth);
+                }
+
+                if (elements.adminRecentActivity && summary.recentActivities) {
+                    elements.adminRecentActivity.innerHTML = '<ul>' + summary.recentActivities.map(act => `<li>${act}</li>`).join('') + '</ul>';
                 }
             } else {
                 throw new Error(data.message || "Failed to parse dashboard summary.");
             }
         } catch (error) {
             console.error("Failed to fetch admin dashboard data:", error);
-            if (adminTotalUsers) adminTotalUsers.textContent = "Error";
-            if (adminActiveSubscriptions) adminActiveSubscriptions.textContent = "Error";
-            if (adminTotalStrategies) adminTotalStrategies.textContent = "Error";
-            if (adminTotalRevenue) adminTotalRevenue.textContent = "Error";
-            if (adminRecentActivity) adminRecentActivity.innerHTML = `<p class="error-message">Could not load recent activity: ${error.message}</p>`;
+            Object.values(elements).forEach(el => {
+                if (el) el.innerHTML = `<span class="error-message">Error</span>`;
+            });
         }
     }
 
