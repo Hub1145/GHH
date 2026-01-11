@@ -159,6 +159,8 @@ def get_user_platform_subscription(user_id):
         }), 200
     except Exception as e:
         current_app.logger.error(f"Error fetching platform subscription for user {user_id}: {e}")
+        return jsonify({'status': 'error', 'message': 'Failed to fetch platform subscription'}), 500
+
 @user_data_bp.route('/users/<int:user_id>/backtest-limits', methods=['GET'])
 @jwt_required()
 def get_user_backtest_limits(user_id):
@@ -183,4 +185,124 @@ def get_user_backtest_limits(user_id):
     except Exception as e:
         current_app.logger.error(f"Error fetching backtest limits for user {user_id}: {e}")
         return jsonify({'status': 'error', 'message': 'Failed to fetch backtest limits'}), 500
-        return jsonify({'status': 'error', 'message': 'Failed to fetch platform subscription'}), 500
+
+@user_data_bp.route('/dashboard', methods=['GET'])
+@jwt_required()
+def get_user_dashboard():
+    user_id = get_jwt_identity()
+    user = User.query.get(user_id)
+    if not user:
+        return jsonify({'status': 'error', 'message': 'User not found'}), 404
+
+    active_subscriptions = UserStrategySubscription.query.filter_by(user_id=user_id, is_active=True).count()
+    connected_exchanges = 0 # Placeholder
+
+    return jsonify({
+        'status': 'success',
+        'dashboard': {
+            'username': user.username,
+            'email': user.email,
+            'joined_date': user.created_at.isoformat(),
+            'account_status': 'Verified' if user.email_verified else 'Unverified',
+            'subscription_summary': f'{active_subscriptions} Active',
+            'connected_exchanges': connected_exchanges,
+            'two_factor_status': 'Disabled', # Placeholder
+            'last_login': '2024-01-01T12:00:00Z', # Placeholder
+        }
+    }), 200
+
+from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+import base64
+import os
+import ccxt
+
+def get_encryption_key(user_password, salt):
+    kdf = PBKDF2HMAC(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=salt,
+        iterations=100000,
+    )
+    key = base64.urlsafe_b64encode(kdf.derive(user_password.encode()))
+    return key
+
+def encrypt_data(data, user_password, salt):
+    key = get_encryption_key(user_password, salt)
+    f = Fernet(key)
+    return f.encrypt(data.encode()).decode()
+
+def decrypt_data(encrypted_data, user_password, salt):
+    key = get_encryption_key(user_password, salt)
+    f = Fernet(key)
+    return f.decrypt(encrypted_data.encode()).decode()
+
+@user_data_bp.route('/exchanges', methods=['GET', 'POST'])
+@jwt_required()
+def manage_exchanges():
+    user_id = get_jwt_identity()
+    user = User.query.get(user_id)
+    if not user:
+        return jsonify({'status': 'error', 'message': 'User not found'}), 404
+
+    if request.method == 'GET':
+        # For security, require password to decrypt and view keys
+        password = request.args.get('password')
+        if not password or not user.check_password(password):
+            return jsonify({'status': 'error', 'message': 'Invalid password'}), 401
+
+        exchanges = UserExchangeAPIKey.query.filter_by(user_id=user_id).all()
+        decrypted_exchanges = []
+        for ex in exchanges:
+            try:
+                decrypted_exchanges.append({
+                    'id': ex.id,
+                    'exchange_name': ex.exchange_name,
+                    'api_key': decrypt_data(ex.api_key_encrypted, password, user.salt.encode()),
+                    'status': 'Connected' # Placeholder
+                })
+            except Exception as e:
+                current_app.logger.error(f"Failed to decrypt API key for user {user_id}: {e}")
+                # Skip adding problematic keys
+
+        return jsonify({
+            'status': 'success',
+            'exchanges': decrypted_exchanges
+        })
+
+    if request.method == 'POST':
+        data = request.get_json()
+        exchange_name = data.get('exchangeName')
+        api_key = data.get('apiKey')
+        secret_key = data.get('secretKey')
+        password = data.get('password')
+
+        if not all([exchange_name, api_key, secret_key, password]):
+            return jsonify({'status': 'error', 'message': 'Missing required fields'}), 400
+
+        if not user.check_password(password):
+            return jsonify({'status': 'error', 'message': 'Invalid password'}), 401
+
+        # Test connection
+        try:
+            exchange_class = getattr(ccxt, exchange_name)
+            exchange = exchange_class({
+                'apiKey': api_key,
+                'secret': secret_key,
+            })
+            exchange.fetch_balance()
+        except Exception as e:
+            return jsonify({'status': 'error', 'message': f"Connection test failed: {str(e)}"}), 400
+
+        # Encrypt and save
+        new_key = UserExchangeAPIKey(
+            user_id=user_id,
+            exchange_name=exchange_name,
+            api_key_encrypted=encrypt_data(api_key, password, user.salt.encode()),
+            api_secret_encrypted=encrypt_data(secret_key, password, user.salt.encode())
+        )
+        db.session.add(new_key)
+        db.session.commit()
+
+        return jsonify({'status': 'success', 'message': 'Exchange connected successfully'})

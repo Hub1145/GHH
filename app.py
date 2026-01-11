@@ -183,6 +183,11 @@ def register_frontend_routes(app):
     def register_page():
         """Serve the registration page."""
         return send_from_directory('frontend', 'register.html')
+
+    @app.route('/login.html')
+    def login_html_page():
+        """Serve the login page."""
+        return send_from_directory('frontend', 'login.html')
     
     @app.route('/login')
     def login_page():

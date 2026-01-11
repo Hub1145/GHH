@@ -26,6 +26,7 @@ class User(db.Model):
     username = db.Column(db.String(50), unique=True, nullable=False, index=True)
     email = db.Column(db.String(120), unique=True, nullable=False, index=True)
     password_hash = db.Column(db.String(255), nullable=False)
+    salt = db.Column(db.String(16), nullable=False)
     email_verified = db.Column(db.Boolean, default=False)
     is_admin = db.Column(db.Boolean, default=False)
     referral_code = db.Column(db.String(20), unique=True, nullable=True)
@@ -52,11 +53,12 @@ class User(db.Model):
     
     def set_password(self, password):
         """Set password hash."""
-        self.password_hash = generate_password_hash(password)
+        self.salt = secrets.token_hex(8)
+        self.password_hash = generate_password_hash(password + self.salt)
     
     def check_password(self, password):
         """Check password against hash."""
-        return check_password_hash(self.password_hash, password)
+        return check_password_hash(self.password_hash, password + self.salt)
     
     def generate_referral_code(self):
         """Generate a unique referral code."""
