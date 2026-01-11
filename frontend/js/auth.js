@@ -139,13 +139,13 @@ document.addEventListener('DOMContentLoaded', () => {
             const username_or_email = event.target.username_or_email.value;
             const password = event.target.password.value;
 
-            console.log("Logging in:", { username_or_email });
+            console.log("Attempting to log in with:", { username_or_email, password });
             
             try {
                 const response = await fetch(`${window.BACKEND_API_BASE_URL}/api/v1/auth/login`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, // Use form-urlencoded for OAuth2PasswordRequestForm
-                    body: new URLSearchParams({ username: username_or_email, password: password }) // Use URLSearchParams for form data
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username_or_email: username_or_email, password: password })
                 });
 
                 const result = await response.json();
@@ -190,8 +190,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 // Assuming admin login uses the same /api/v1/auth/login endpoint but checks for admin status in response
                  const response = await fetch(`${window.BACKEND_API_BASE_URL}/api/v1/auth/login`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                    body: new URLSearchParams({ username: username, password: password })
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username_or_email: username, password: password })
                 });
 
                 const result = await response.json();

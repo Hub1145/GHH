@@ -41,7 +41,7 @@ password_change_schema = PasswordChangeSchema()
 def register():
     """User registration endpoint."""
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True)
         if not data:
             return jsonify({'status': 'error', 'message': 'No data provided'}), 400
         
@@ -102,7 +102,7 @@ def register():
 def login():
     """User login endpoint."""
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True)
         if not data:
             return jsonify({'status': 'error', 'message': 'No data provided'}), 400
         
@@ -184,7 +184,7 @@ def get_current_user():
 def change_password():
     """Change user password."""
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True)
         if not data:
             return jsonify({'status': 'error', 'message': 'No data provided'}), 400
         
